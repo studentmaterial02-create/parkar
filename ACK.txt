@@ -1,0 +1,117 @@
+cd ~
+mvn archetype:generate \
+-DgroupId=com.example \
+-DartifactId=java-maven-app \
+-DarchetypeArtifactId=maven-archetype-quickstart \
+-DinteractiveMode=false
+
+cd java-maven-app
+mvn clean package
+
+nano Dockerfile
+FROM openjdk:17-jdk-slim
+WORKDIR /app
+COPY target/*.jar app.jar
+ENTRYPOINT ["java", "-jar", "app.jar"]
+
+docker build -t java-maven-app .
+docker run java-maven-app
+
+mkdir k8s
+nano k8s/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: java-maven-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: java-maven-app
+  template:
+    metadata:
+      labels:
+        app: java-maven-app
+    spec:
+      containers:
+      - name: java-maven-app
+        image: YOUR_DOCKERHUB_USERNAME/java-maven-app:latest
+        ports:
+        - containerPort: 8080
+
+nano k8s/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: java-maven-service
+spec:
+  type: NodePort
+  selector:
+    app: java-maven-app
+  ports:
+  - port: 8080
+    targetPort: 8080
+    nodePort: 30008
+
+git init
+git add .
+git commit -m "Java Maven app with Docker and Kubernetes"
+git branch -M main
+git remote add origin https://github.com/USERNAME/java-maven-app.git
+git push -u origin main
+
+nano Jenkinsfile
+pipeline {
+    agent any
+
+    triggers {
+        cron('H/5 * * * *')   // Runs every 5 minutes
+    }
+
+    environment {
+        IMAGE_NAME = "YOUR_DOCKERHUB_USERNAME/java-maven-app"
+    }
+
+    stages {
+
+        stage('Checkout Code') {
+            steps {
+                git 'https://github.com/USERNAME/java-maven-app.git'
+            }
+        }
+
+        stage('Build with Maven') {
+            steps {
+                sh 'mvn clean package'
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                sh 'docker build -t $IMAGE_NAME:latest .'
+            }
+        }
+
+        stage('Docker Push') {
+            steps {
+                withDockerRegistry([credentialsId: 'dockerhub-creds']) {
+                    sh 'docker push $IMAGE_NAME:latest'
+                }
+            }
+        }
+
+        stage('Deploy to Kubernetes') {
+            steps {
+                sh 'kubectl apply -f k8s/deployment.yaml'
+                sh 'kubectl apply -f k8s/service.yaml'
+            }
+        }
+    }
+}
+
+kubectl get pods
+kubectl get svc
+
+minikube service java-maven-service
+
+
