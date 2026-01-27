@@ -1,0 +1,155 @@
+react-java-app/
+│
+├── backend/
+│   ├── pom.xml
+│   ├── src/
+│   └── Dockerfile
+│
+├── frontend/
+│   ├── package.json
+│   ├── src/
+│   └── Dockerfile
+│
+├── docker-compose.yml
+└── Jenkinsfile
+
+mkdir -p react-java-app/backend/src/main/java/com/example
+cd react-java-app/backend
+
+nano src/main/java/com/example/App.java
+package com.example;
+
+public class App {
+    public static void main(String[] args) {
+        System.out.println("Java Backend Running");
+    }
+}
+
+nano pom.xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.example</groupId>
+  <artifactId>backend</artifactId>
+  <version>1.0</version>
+
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.8.1</version>
+        <configuration>
+          <source>8</source>
+          <target>8</target>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+
+cd ..
+npx create-react-app frontend
+
+nano backend/Dockerfile
+FROM maven:3.8.6-openjdk-8
+WORKDIR /app
+COPY . .
+RUN mvn package
+CMD ["java", "-cp", "target/backend-1.0.jar", "com.example.App"]
+
+nano frontend/Dockerfile
+FROM node:18
+WORKDIR /app
+COPY package*.json ./
+RUN npm install
+COPY . .
+RUN npm run build
+RUN npm install -g serve
+CMD ["serve", "-s", "build", "-l", "3000"]
+
+nano docker-compose.yml
+version: "3.8"
+
+services:
+  backend:
+    image: java-backend:latest
+    deploy:
+      replicas: 1
+    networks:
+      - app-net
+
+  frontend:
+    image: react-frontend:latest
+    ports:
+      - "3000:3000"
+    deploy:
+      replicas: 1
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    driver: overlay
+
+nano Jenkinsfile
+pipeline {
+    agent any
+
+    triggers {
+        cron('H/5 * * * *')   // runs every 5 minutes
+    }
+
+    stages {
+
+        stage('Checkout Code') {
+            steps {
+                git 'https://github.com/USERNAME/react-java-app.git'
+            }
+        }
+
+        stage('Build Java Backend') {
+            steps {
+                dir('backend') {
+                    sh 'mvn clean package'
+                }
+            }
+        }
+
+        stage('Build React Frontend') {
+            steps {
+                dir('frontend') {
+                    sh 'npm install'
+                    sh 'npm run build'
+                }
+            }
+        }
+
+        stage('Build Docker Images') {
+            steps {
+                sh 'docker build -t java-backend backend'
+                sh 'docker build -t react-frontend frontend'
+            }
+        }
+
+        stage('Deploy to Docker Swarm') {
+            steps {
+                sh 'docker stack deploy -c docker-compose.yml reactjava'
+            }
+        }
+    }
+}
+
+docker swarm init
+docker node ls
+
+git init
+git add .
+git commit -m "React + Java + Swarm Cron Pipeline"
+git branch -M main
+git remote add origin https://github.com/USERNAME/react-java-app.git
+git push -u origin main
+
+docker service ls
+docker service ps reactjava_backend
+docker service ps reactjava_frontend
+
+http://<node-ip>:3000

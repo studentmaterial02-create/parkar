@@ -1,0 +1,196 @@
+GitHub → Jenkins (Build Now)
+        → Maven Build (Java)
+        → React Build
+        → Docker Build
+        → Push Images
+        → Kubernetes Deploy
+
+react-java-k8s/
+│
+├── backend/
+│   ├── pom.xml
+│   ├── src/
+│   └── Dockerfile
+│
+├── frontend/
+│   ├── package.json
+│   ├── src/
+│   └── Dockerfile
+│
+├── k8s/
+│   ├── backend-deployment.yaml
+│   ├── frontend-deployment.yaml
+│
+└── Jenkinsfile
+
+mkdir -p react-java-k8s/backend/src/main/java/com/example
+cd react-java-k8s/backend
+
+nano src/main/java/com/example/App.java
+package com.example;
+
+public class App {
+    public static void main(String[] args) {
+        System.out.println("Java Backend Running");
+    }
+}
+
+nano pom.xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.example</groupId>
+  <artifactId>backend</artifactId>
+  <version>1.0</version>
+
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.8.1</version>
+        <configuration>
+          <source>8</source>
+          <target>8</target>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+
+cd ..
+npx create-react-app frontend
+
+nano backend/Dockerfile
+FROM maven:3.8.6-openjdk-8
+WORKDIR /app
+COPY . .
+RUN mvn clean package
+CMD ["java", "-cp", "target/backend-1.0.jar", "com.example.App"]
+
+nano frontend/Dockerfile
+FROM node:18
+WORKDIR /app
+COPY package*.json ./
+RUN npm install
+COPY . .
+RUN npm run build
+RUN npm install -g serve
+CMD ["serve", "-s", "build", "-l", "3000"]
+
+mkdir k8s
+nano k8s/backend-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+      - name: backend
+        image: java-backend:latest
+        imagePullPolicy: Never
+
+nano k8s/frontend-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      containers:
+      - name: frontend
+        image: react-frontend:latest
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 3000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-service
+spec:
+  type: NodePort
+  selector:
+    app: frontend
+  ports:
+    - port: 3000
+      targetPort: 3000
+      nodePort: 30007
+
+nano Jenkinsfile
+pipeline {
+    agent any
+
+    stages {
+
+        stage('Checkout Code') {
+            steps {
+                git 'https://github.com/USERNAME/react-java-k8s.git'
+            }
+        }
+
+        stage('Build Java Backend') {
+            steps {
+                dir('backend') {
+                    sh 'mvn clean package'
+                }
+            }
+        }
+
+        stage('Build React Frontend') {
+            steps {
+                dir('frontend') {
+                    sh 'npm install'
+                    sh 'npm run build'
+                }
+            }
+        }
+
+        stage('Build Docker Images') {
+            steps {
+                sh 'docker build -t java-backend backend'
+                sh 'docker build -t react-frontend frontend'
+            }
+        }
+
+        stage('Deploy to Kubernetes') {
+            steps {
+                sh 'kubectl apply -f k8s/'
+            }
+        }
+    }
+}
+
+minikube start
+eval $(minikube docker-env)
+
+kubectl get nodes
+
+git init
+git add .
+git commit -m "React + Java Kubernetes CI/CD"
+git branch -M main
+git remote add origin https://github.com/USERNAME/react-java-k8s.git
+git push -u origin main
+
+kubectl get pods
+kubectl get svc
+
+http://<node-ip>:30007
+
+minikube service frontend-service

@@ -1,0 +1,138 @@
+flask-java-app/
+│
+├── backend-java/
+│   ├── pom.xml
+│   ├── src/
+│   └── Dockerfile
+│
+├── backend-flask/
+│   ├── app.py
+│   ├── requirements.txt
+│   └── Dockerfile
+│
+├── docker-compose.yml
+└── Jenkinsfile
+
+cd backend-java
+mvn clean package
+
+FROM openjdk:17-jdk-slim
+WORKDIR /app
+COPY target/*.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java","-jar","app.jar"]
+
+backend-flask/app.py
+from flask import Flask
+app = Flask(__name__)
+
+@app.route("/")
+def home():
+    return "Hello from Flask Service!"
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
+
+requriment.txt
+flask
+
+nano backend-flask/Dockerfile
+FROM python:3.10-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY app.py .
+EXPOSE 5000
+CMD ["python","app.py"]
+
+docker swarm init
+
+docker node ls
+
+docker-compose.yml
+version: "3.8"
+
+services:
+  java-app:
+    image: YOUR_DOCKERHUB_USERNAME/java-backend:latest
+    ports:
+      - "8080:8080"
+    deploy:
+      replicas: 2
+
+  flask-app:
+    image: YOUR_DOCKERHUB_USERNAME/flask-backend:latest
+    ports:
+      - "5000:5000"
+    deploy:
+      replicas: 2
+
+git init
+git add .
+git commit -m "Flask + Java app with Docker Swarm"
+git branch -M main
+git remote add origin https://github.com/USERNAME/flask-java-app.git
+git push -u origin main
+
+nano Jenkinsfile
+pipeline {
+    agent any
+
+    environment {
+        JAVA_IMAGE = "YOUR_DOCKERHUB_USERNAME/java-backend"
+        FLASK_IMAGE = "YOUR_DOCKERHUB_USERNAME/flask-backend"
+    }
+
+    stages {
+
+        stage('Checkout Code') {
+            steps {
+                git 'https://github.com/USERNAME/flask-java-app.git'
+            }
+        }
+
+        stage('Build Java Application') {
+            steps {
+                dir('backend-java') {
+                    sh 'mvn clean package'
+                }
+            }
+        }
+
+        stage('Build Flask Application') {
+            steps {
+                dir('backend-flask') {
+                    sh 'pip install -r requirements.txt'
+                }
+            }
+        }
+
+        stage('Docker Build Images') {
+            steps {
+                sh 'docker build -t $JAVA_IMAGE:latest backend-java'
+                sh 'docker build -t $FLASK_IMAGE:latest backend-flask'
+            }
+        }
+
+        stage('Docker Push Images') {
+            steps {
+                withDockerRegistry([credentialsId: "dockerhub-creds"]) {
+                    sh 'docker push $JAVA_IMAGE:latest'
+                    sh 'docker push $FLASK_IMAGE:latest'
+                }
+            }
+        }
+
+        stage('Deploy to Docker Swarm') {
+            steps {
+                sh 'docker stack deploy -c docker-compose.yml flask-java-stack'
+            }
+        }
+    }
+}
+
+docker stack ls
+docker stack services flask-java-stack
+docker service ps flask-java-stack_java-app
+docker service ps flask-java-stack_flask-app
+

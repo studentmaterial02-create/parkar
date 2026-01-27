@@ -1,0 +1,136 @@
+react-java-app/
+│
+├── backend/
+│   ├── pom.xml
+│   ├── src/
+│   └── Dockerfile
+│
+├── frontend/
+│   ├── package.json
+│   ├── src/
+│   └── Dockerfile
+│
+├── docker-compose.yml
+└── Jenkinsfile
+
+
+mkdir react-java-app
+cd react-java-app
+
+mvn archetype:generate \
+-DgroupId=com.example \
+-DartifactId=backend \
+-DarchetypeArtifactId=maven-archetype-quickstart \
+-DinteractiveMode=false
+
+npx create-react-app frontend
+
+nano backend/Dockerfile
+FROM openjdk:17-jdk-slim
+WORKDIR /app
+COPY target/*.jar app.jar
+EXPOSE 8080
+ENTRYPOINT ["java","-jar","app.jar"]
+
+nano frontend/Dockerfile
+FROM node:18-alpine as build
+WORKDIR /app
+COPY . .
+RUN npm install && npm run build
+
+FROM nginx:alpine
+COPY --from=build /app/build /usr/share/nginx/html
+EXPOSE 80
+
+
+docker swarm init
+
+docker node ls
+
+docker-compose.yml
+version: "3.8"
+
+services:
+  backend:
+    image: YOUR_DOCKERHUB_USERNAME/java-backend:latest
+    ports:
+      - "8080:8080"
+    deploy:
+      replicas: 2
+
+  frontend:
+    image: YOUR_DOCKERHUB_USERNAME/react-frontend:latest
+    ports:
+      - "80:80"
+    deploy:
+      replicas: 2
+
+git init
+git add .
+git commit -m "React + Java app with Docker Swarm"
+git branch -M main
+git remote add origin https://github.com/USERNAME/react-java-app.git
+git push -u origin main
+
+nano Jenkinsfile
+pipeline {
+    agent any
+
+    environment {
+        BACKEND_IMAGE = "YOUR_DOCKERHUB_USERNAME/java-backend"
+        FRONTEND_IMAGE = "YOUR_DOCKERHUB_USERNAME/react-frontend"
+    }
+
+    stages {
+
+        stage('Checkout Code') {
+            steps {
+                git 'https://github.com/USERNAME/react-java-app.git'
+            }
+        }
+
+        stage('Build Java Backend') {
+            steps {
+                dir('backend') {
+                    sh 'mvn clean package'
+                }
+            }
+        }
+
+        stage('Build React Frontend') {
+            steps {
+                dir('frontend') {
+                    sh 'npm install'
+                    sh 'npm run build'
+                }
+            }
+        }
+
+        stage('Docker Build Images') {
+            steps {
+                sh 'docker build -t $BACKEND_IMAGE:latest backend'
+                sh 'docker build -t $FRONTEND_IMAGE:latest frontend'
+            }
+        }
+
+        stage('Docker Push Images') {
+            steps {
+                withDockerRegistry([credentialsId: 'dockerhub-creds']) {
+                    sh 'docker push $BACKEND_IMAGE:latest'
+                    sh 'docker push $FRONTEND_IMAGE:latest'
+                }
+            }
+        }
+
+        stage('Deploy to Docker Swarm') {
+            steps {
+                sh 'docker stack deploy -c docker-compose.yml react-java-stack'
+            }
+        }
+    }
+}
+
+docker stack ls
+docker stack services react-java-stack
+docker service ls
+

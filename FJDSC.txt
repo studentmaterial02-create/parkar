@@ -1,0 +1,160 @@
+flask-java-app/
+│
+├── backend-java/
+│   ├── pom.xml
+│   ├── src/
+│   └── Dockerfile
+│
+├── frontend-flask/
+│   ├── app.py
+│   ├── requirements.txt
+│   └── Dockerfile
+│
+├── docker-compose.yml
+└── Jenkinsfile
+
+mkdir -p flask-java-app/backend-java/src/main/java/com/example
+cd flask-java-app/backend-java
+
+nano src/main/java/com/example/App.java
+package com.example;
+
+public class App {
+    public static void main(String[] args) {
+        System.out.println("Java Backend Running");
+    }
+}
+
+nano pom.xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.example</groupId>
+  <artifactId>backend</artifactId>
+  <version>1.0</version>
+
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.8.1</version>
+        <configuration>
+          <source>8</source>
+          <target>8</target>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+
+cd ..
+mkdir frontend-flask
+cd frontend-flask
+
+nano app.py
+from flask import Flask
+app = Flask(__name__)
+
+@app.route("/")
+def home():
+    return "Flask Frontend Running"
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
+
+nano requirements.txt
+flask
+
+nano backend-java/Dockerfile
+FROM maven:3.8.6-openjdk-8
+WORKDIR /app
+COPY . .
+RUN mvn clean package
+CMD ["java", "-cp", "target/backend-1.0.jar", "com.example.App"]
+
+nano frontend-flask/Dockerfile
+FROM python:3.9
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY app.py .
+CMD ["python", "app.py"]
+
+nano docker-compose.yml
+version: "3.8"
+
+services:
+  backend:
+    image: java-backend:latest
+    deploy:
+      replicas: 1
+    networks:
+      - app-net
+
+  frontend:
+    image: flask-frontend:latest
+    ports:
+      - "5000:5000"
+    deploy:
+      replicas: 1
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    driver: overlay
+
+nano Jenkinsfile
+pipeline {
+    agent any
+
+    triggers {
+        cron('H/10 * * * *')   // Runs automatically every 10 minutes
+    }
+
+    stages {
+
+        stage('Checkout Code') {
+            steps {
+                git 'https://github.com/USERNAME/flask-java-app.git'
+            }
+        }
+
+        stage('Build Java Backend') {
+            steps {
+                dir('backend-java') {
+                    sh 'mvn clean package'
+                }
+            }
+        }
+
+        stage('Build Docker Images') {
+            steps {
+                sh 'docker build -t java-backend backend-java'
+                sh 'docker build -t flask-frontend frontend-flask'
+            }
+        }
+
+        stage('Deploy to Docker Swarm') {
+            steps {
+                sh 'docker stack deploy -c docker-compose.yml flaskjava'
+            }
+        }
+    }
+}
+
+docker swarm init
+docker node ls
+git init
+git add .
+git commit -m "Flask + Java Cron-based CI/CD"
+git branch -M main
+git remote add origin https://github.com/USERNAME/flask-java-app.git
+git push -u origin main
+
+verify 
+docker service ls
+docker service ps flaskjava_backend
+docker service ps flaskjava_frontend
+http://<node-ip>:5000
+
